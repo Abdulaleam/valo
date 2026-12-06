@@ -22,6 +22,7 @@ import rainy.valo.Agents.AgentManager;
 import rainy.valo.Agents.AgentRegistry;
 import rainy.valo.Entity.ModEntities;
 import rainy.valo.Entity.SoulOrbEntity;
+import rainy.valo.match.TeamCommands;
 import rainy.valo.network.AbilityPayLoad;
 import rainy.valo.network.AgentSyncPayload;
 import rainy.valo.network.HudEventPayload;
@@ -34,6 +35,9 @@ public class Valo implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		CommandRegistrationCallback.EVENT.register(((dispatcher, registryAccess, environment) ->
+				TeamCommands.register(dispatcher)));
+
 		ValoParticles.registerValoParticles();
 		ModEntities.registerEntities();
 		AgentManager.init();
