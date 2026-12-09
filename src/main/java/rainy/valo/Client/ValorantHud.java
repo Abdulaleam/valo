@@ -46,7 +46,7 @@ public final class ValorantHud {
             aura.stop();
         }
 
-        ClientAssets.draw(ctx, ClientAssets.gui("crosshair/" + d.agentId()), sw / 2 - 20, sh / 2 - 20, 40, 40, 1f, 1f, 1f, 0.85f);
+        Crosshair.render(ctx);
         ClientBanners.render(ctx, tr, sw, sh, accent);
 
         if (ClientHudState.leerArmed) {
