@@ -32,9 +32,11 @@ public final class Crosshair {
 
         ctx.getMatrices().push();
         ctx.getMatrices().scale(1f / guiScale, 1f / guiScale, 1f);
-        ctx.fill(cx - half - len, cy - half, cx - half - gap, cy - half + t, COLOR);
-        ctx.fill(cx - half + t + gap, cy - half, cx - half + t , cy - half - gap, COLOR);
-        ctx.fill(cx - half, cy - half + t + gap, cx - half + t, cy - half + t + gap );
+        ctx.fill(cx - half - gap - len, cy - half, cx - half - gap, cy - half + t, COLOR);
+        ctx.fill(cx - half + t + gap, cy - half, cx - half + t + gap + len, cy - half + t, COLOR);
+        ctx.fill(cx - half, cy - half - gap - len, cx - half + t, cy - half - gap, COLOR);
+        ctx.fill(cx - half, cy - half + t + gap, cx - half + t, cy - half + t + gap + len, COLOR);
+        ctx.getMatrices().pop();
 
     }
 }
