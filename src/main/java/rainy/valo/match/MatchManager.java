@@ -1,0 +1,291 @@
+package rainy.valo.match;
+
+import com.mojang.brigadier.CommandDispatcher;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.entity.Entity;
+import net.minecraft.registry.RegistryKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.command.CommandManager;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.world.GameMode;
+import net.minecraft.world.World;
+import rainy.valo.Agents.AgentManager;
+import rainy.valo.Entity.LeerEntity;
+import rainy.valo.Entity.SoulOrbEntity;
+
+import java.util.*;
+
+public final class MatchManager {
+    public static final int AGENT_SELECT_TICKS = 80 * 20;
+    public static final int BUY_TICKS = 30 * 20;
+    public static final int BUY_FIRST_TICKS = 45 * 20;
+    public static final int LIVE_TICKS = 100 * 20;
+    public static final int POST_ROUND_TICKS = 7 * 20;
+    public static final int HALF_ROUNDS = 12;
+
+    private record Saved(GameMode mode, RegistryKey<World> world, double x, double y, double z, float yaw, float pitch) {
+    }
+
+    private static MatchPhase phase = MatchPhase.IDLE;
+    private static ServerWorld world;
+    private static int ticksLeft;
+    private static int round;
+    private static boolean practice;
+    private static final Map<UUID, Saved> saved = new HashMap<>();
+
+    private MatchManager() {
+
+    }
+    public static boolean isRunning() {
+        return phase != MatchPhase.IDLE;
+    }
+
+    public static MatchPhase phase() {
+        return phase;
+    }
+
+    public static int round() {
+        return round;
+    }
+
+    public static void init() {
+        ServerTickEvents.END_SERVER_TICK.register(MatchManager::tick);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.getPlayer(), server));
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onDisconnect(handler.getPlayer()));
+        ServerLifecycleEvents.SERVER_STOPPING.register(MatchManager::end);
+    }
+
+    public static void registerCommands(CommandDispatcher<ServerCommandSource> d) {
+        d.register(CommandManager.literal("valorant")
+                .then(CommandManager.literal("start")
+                        .requires(src -> src.hasPermissionLevel(2))
+                .executes(ctx -> start(ctx.getSource()))));
+
+        d.register(CommandManager.literal("valorant")
+                .then(CommandManager.literal("end")
+                        .requires(src -> src.hasPermissionLevel(2))
+                        .executes(ctx -> {
+                            if (!isRunning()) {
+                                ctx.getSource().sendError(Text.literal("No match is Running"));
+                                return 0;
+                            }
+                            end(ctx.getSource().getServer());
+                            ctx.getSource().sendFeedback(() -> Text.literal("Match ended. Teams are kept and open."), true);
+                            return 1;
+                        }))
+                        .then(CommandManager.literal("reset")
+                                .requires(src -> src.hasPermissionLevel(2))
+                                .executes(ctx -> {
+                                    end(ctx.getSource().getServer());
+                                    TeamTools.clearAll(ctx.getSource().getServer());
+                                    ctx.getSource().sendFeedback(() -> Text.literal("Match stopped and both teams cleared."), true);
+                                    return 1;
+                                }))
+                .then(CommandManager.literal("debug")
+                        .requires(src -> src.hasPermissionLevel(2))
+                        .then(CommandManager.literal("skip").executes(ctx -> {
+                            if (!skip (ctx.getSource().getServer())) {
+                                ctx.getSource().sendError(Text.literal("No Match is Running"));
+                                return 0;
+                            }
+                            return 1;
+                        }))));
+
+    }
+
+    private static int start(ServerCommandSource src) {
+        MinecraftServer server = src.getServer();
+        if (isRunning()) {
+            src.sendError(Text.literal("A match is running already. do ( /valorant end ) to stop it"));
+            return 0;
+        }
+        List<ServerPlayerEntity> players = new ArrayList<>();
+        for (Sides s : Sides.values())
+            players.addAll(TeamManager.members(server, s));
+        if (players.isEmpty()) {
+            src.sendError(Text.literal("Nobody is on a team. use /valorant team join first"));
+            return 0;
+        }
+
+        world = src.getWorld();
+        saved.clear();
+        for (ServerPlayerEntity p : players) enter(p);
+
+        round = 0;
+        practice = false;
+        phase = MatchPhase.AGENT_SELECT;
+        ticksLeft = AGENT_SELECT_TICKS;
+        announce(server, Text.literal("Match starting: agent select (80s). Pick with /valorant agent <name>")
+                .formatted(Formatting.AQUA));
+        src.sendFeedback(() -> Text.literal("Match started with " + players.size() + " player(s)."), true);
+        return 1;
+    }
+
+    public static void end(MinecraftServer server) {
+        if (!isRunning())
+            return;
+        discardValoEntities();
+        phase = MatchPhase.IDLE;
+        for (UUID id : new ArrayList<>(saved.keySet())) {
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            if (p != null)
+                restore(p);
+        }
+        saved.clear();
+        world = null;
+    }
+
+    public static boolean skip(MinecraftServer server) {
+        if (!isRunning())
+            return false;
+        if (phase == MatchPhase.LIVE && practice) {
+            phase = MatchPhase.POST_ROUND;
+            ticksLeft = POST_ROUND_TICKS;
+            announce(server, Text.literal("Round " + round + " over (skipped)").formatted(Formatting.GRAY));
+        } else {
+            advance(server);
+        }
+        return true;
+    }
+
+    private static void enter(ServerPlayerEntity p) {
+        saved.put(p.getUuid(), new Saved(p.interactionManager.getGameMode(), p.getServerWorld().getRegistryKey(),
+                p.getX(), p.getY(), p.getZ(), p.getYaw(), p.getPitch()));
+        p.changeGameMode(GameMode.ADVENTURE);
+    }
+
+    private static void restore(ServerPlayerEntity p) {
+        Saved s = saved.remove(p.getUuid());
+        if (s == null)
+            return;
+        p.changeGameMode(s.mode());
+        ServerWorld w = p.getServer().getWorld(s.world());
+        if (w != null)
+            p.teleport(w, s.x(), s.y(), s.z(), s.yaw(), s.pitch());
+    }
+
+    private static void onJoin(ServerPlayerEntity p, MinecraftServer server) {
+        if (!isRunning() || TeamManager.sideOf(server, p) == null)
+            return;
+        enter(p);
+    }
+
+    private static void onDisconnect(ServerPlayerEntity p) {
+        if (!isRunning())
+            restore(p);
+    }
+    private static void tick(MinecraftServer server) {
+        if (!isRunning())
+            return;
+
+        for (UUID id : saved.keySet()) {
+            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
+            if (p != null) {
+                p.getHungerManager().setFoodLevel(17);
+                p.getHungerManager().setSaturationLevel(0);
+            }
+        }
+
+        if (phase == MatchPhase.LIVE && practice) {
+            if (ticksLeft > 0)
+                ticksLeft--;
+        } else if (--ticksLeft <= 0) {
+            advance(server);
+        }
+
+        if (server.getTicks() % 20 == 0)
+            showTimer(server);
+    }
+
+    private static void advance(MinecraftServer server) {
+        switch (phase) {
+            case AGENT_SELECT -> {
+                round = 1;
+                beginRound(server);
+            }
+            case BUY -> {
+                phase = MatchPhase.LIVE;
+                ticksLeft = LIVE_TICKS;
+                announce(server, Text.literal("Round " + round + " is live").formatted(Formatting.GREEN));
+            }
+            case LIVE -> {
+                phase = MatchPhase.POST_ROUND;
+                ticksLeft = POST_ROUND_TICKS;
+                announce(server, Text.literal("Round " + round + " over (time ran out)").formatted(Formatting.GRAY));
+            }
+            case POST_ROUND -> {
+                round++;
+                beginRound(server);
+            }
+            default -> {
+
+            }
+        }
+
+    }
+    private static void beginRound(MinecraftServer server) {
+        phase = MatchPhase.BUY;
+        ticksLeft = (round == 1 || round == HALF_ROUNDS + 1) ? BUY_FIRST_TICKS : BUY_TICKS;
+        practice = TeamManager.members(server, Sides.ATTACKERS).isEmpty();
+        resetRound(server);
+        announce(server, Text.literal("Round " + round + ": buy phase" + (practice ? " (no opponents)" : ""))
+                .formatted(Formatting.YELLOW));
+    }
+
+    private static void resetRound(MinecraftServer server) {
+        discardValoEntities();
+        for (Sides s : Sides.values()) {
+            for (ServerPlayerEntity p : TeamManager.members(server, s)) {
+                p.changeGameMode(GameMode.ADVENTURE);
+                p.setHealth(p.getMaxHealth());
+                p.setAbsorptionAmount(0f);
+                p.clearStatusEffects();
+                p.extinguish();
+                p.fallDistance = 0;
+                AgentManager.roundReset(p);
+            }
+        }
+    }
+
+    private static void discardValoEntities() {
+        if (world == null) return;
+        List<Entity> remove = new ArrayList<>();
+        for (Entity e : world.iterateEntities()) {
+            if (e instanceof SoulOrbEntity || e instanceof LeerEntity)
+                remove.add(e);
+        }
+        for (Entity e : remove)
+            e.discard();
+    }
+
+    private static void showTimer(MinecraftServer server) {
+        int seconds = (Math.max(0, ticksLeft) + 19) / 20;
+        String clock = (seconds / 60) + ":" + String.format("%02d", seconds % 60);
+        String label = switch (phase) {
+            case AGENT_SELECT -> "AGENT SELECT";
+            case BUY -> "BUY PHASE";
+            case LIVE -> practice ? "LIVE (no opponents)" : "LIVE";
+            case POST_ROUND -> "ROUND OVER";
+            default -> "";
+        };
+        String roundPart = phase == MatchPhase.AGENT_SELECT ? "" : " | Round " + round;
+        Text text = Text.literal(label + roundPart + " | " + clock).formatted(Formatting.WHITE);
+        for (Sides s : Sides.values()) {
+            for (ServerPlayerEntity p : TeamManager.members(server, s))
+                p.sendMessage(text, true);
+        }
+    }
+
+    private static void announce(MinecraftServer server, Text text) {
+        for (Sides s : Sides.values()) {
+            for (ServerPlayerEntity p : TeamManager.members(server, s))
+                p.sendMessage(text, false);
+        }
+    }
+}

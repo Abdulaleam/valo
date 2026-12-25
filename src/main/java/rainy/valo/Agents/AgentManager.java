@@ -185,4 +185,14 @@ public final class AgentManager {
         ServerPlayNetworking.send(p, new AgentSyncPayload(a.id(), s.ultPoints, a.ultCost(),
                 s.activeRemaining(now), s.activeTotal, a.status(p, s, now), cdRemaining, cdTotal, charges));
     }
+
+    public static void roundReset(ServerPlayerEntity p) {
+        AgentState s = STATES.get(p.getUuid());
+        if (s == null)
+            return;
+        s.agent.resetAbilities(s);
+        s.activeEnd = 0;
+        s.activeTotal = 0;
+        sync(p, s, p.getServer().getTicks());
+    }
 }
