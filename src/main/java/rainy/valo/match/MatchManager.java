@@ -13,6 +13,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.World;
 import rainy.valo.Agents.AgentManager;
@@ -117,6 +118,11 @@ public final class MatchManager {
         saved.clear();
         for (ServerPlayerEntity p : players) enter(p);
 
+        MapConfig.Spawn probe = Maps.current().attackers();
+        if (world.getBlockState(new BlockPos(probe.x(), probe.y() - 1, probe.z())).isAir()) {
+            src.sendFeedback(() -> Text.literal("nothing is here. is this " + Maps.current().name() + " world").formatted(Formatting.YELLOW), false);
+        }
+
         round = 0;
         practice = false;
         phase = MatchPhase.AGENT_SELECT;
@@ -139,6 +145,7 @@ public final class MatchManager {
         }
         saved.clear();
         world = null;
+        Barriers.clear(server);
     }
 
     public static boolean skip(MinecraftServer server) {
@@ -174,6 +181,8 @@ public final class MatchManager {
         if (!isRunning() || TeamManager.sideOf(server, p) == null)
             return;
         enter(p);
+        if (phase == MatchPhase.BUY)
+            Spawns.teleportOne(server, world, Maps.current(), p);
     }
 
     private static void onDisconnect(ServerPlayerEntity p) {
@@ -212,6 +221,7 @@ public final class MatchManager {
             case BUY -> {
                 phase = MatchPhase.LIVE;
                 ticksLeft = LIVE_TICKS;
+                Barriers.clear(server);
                 announce(server, Text.literal("Round " + round + " is live").formatted(Formatting.GREEN));
             }
             case LIVE -> {
@@ -234,6 +244,8 @@ public final class MatchManager {
         ticksLeft = (round == 1 || round == HALF_ROUNDS + 1) ? BUY_FIRST_TICKS : BUY_TICKS;
         practice = TeamManager.members(server, Sides.ATTACKERS).isEmpty();
         resetRound(server);
+        Spawns.teleportAll(server, world, Maps.current());
+        Barriers.place(server, world, Maps.current());
         announce(server, Text.literal("Round " + round + ": buy phase" + (practice ? " (no opponents)" : ""))
                 .formatted(Formatting.YELLOW));
     }
