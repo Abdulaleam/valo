@@ -19,7 +19,7 @@ public final class TeamCommands {
     private TeamCommands() {}
 
     private static boolean locked() {
-        return false;
+        return MatchManager.isRunning();
     }
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {

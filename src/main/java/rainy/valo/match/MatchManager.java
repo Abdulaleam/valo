@@ -68,6 +68,7 @@ public final class MatchManager {
         ServerTickEvents.END_SERVER_TICK.register(MatchManager::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.getPlayer(), server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onDisconnect(handler.getPlayer()));
+        ServerLifecycleEvents.SERVER_STARTED.register(Barriers::restoreLeftovers);
         ServerLifecycleEvents.SERVER_STOPPING.register(MatchManager::end);
         ServerLivingEntityEvents.ALLOW_DEATH.register(MatchManager::allowDeath);
         PayloadTypeRegistry.playC2S().register(SpectateCyclePayload.ID, SpectateCyclePayload.CODEC);
@@ -204,7 +205,7 @@ public final class MatchManager {
     }
 
     private static void onDisconnect(ServerPlayerEntity p) {
-        if (!isRunning())
+        if (isRunning())
             restore(p);
     }
     private static void tick(MinecraftServer server) {
@@ -223,6 +224,9 @@ public final class MatchManager {
             if (d != null)
                 updateSpectator(server, d);
         }
+
+        if (phase == MatchPhase.LIVE && !practice)
+            checkElimination(server);
 
         if (phase == MatchPhase.LIVE && practice) {
             if (ticksLeft > 0)
@@ -263,7 +267,7 @@ public final class MatchManager {
     private static void beginRound(MinecraftServer server) {
         phase = MatchPhase.BUY;
         ticksLeft = (round == 1 || round == HALF_ROUNDS + 1) ? BUY_FIRST_TICKS : BUY_TICKS;
-        practice = TeamManager.members(server, Sides.ATTACKERS).isEmpty();
+        practice = !bothSidesPresent(server);
         resetRound(server);
         Spawns.teleportAll(server, world, Maps.current());
         Barriers.place(server, world, Maps.current());
@@ -375,7 +379,7 @@ public final class MatchManager {
         ServerPlayerEntity target = mates.get(next);
         spectating.put(p.getUuid(), target.getUuid());
         p.setCameraEntity(target);
-        p.sendMessage(Text.literal("Specatating " + target.getNameForScoreboard()), true);
+        p.sendMessage(Text.literal("Spectating " + target.getNameForScoreboard()), true);
     }
 
     private static int alive(MinecraftServer server, Sides side) {
@@ -424,5 +428,10 @@ public final class MatchManager {
             for (ServerPlayerEntity p : TeamManager.members(server, s))
                 p.sendMessage(text, false);
         }
+    }
+
+    private static boolean bothSidesPresent(MinecraftServer server) {
+        return !TeamManager.members(server, Sides.ATTACKERS).isEmpty()
+                && !TeamManager.members(server, Sides.DEFENDERS).isEmpty();
     }
 }

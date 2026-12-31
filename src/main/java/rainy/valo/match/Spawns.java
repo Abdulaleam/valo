@@ -24,7 +24,7 @@ public final class Spawns {
         Sides side = TeamManager.sideOf(server, p);
         if (side == null)
             return;
-        List<ServerPlayerEntity> team = new ArrayList<>(TeamManager.members(server, side));
+        List<ServerPlayerEntity> team = sortedTeam(server, side);
         int index = team.indexOf(p);
         if (index >= 0)
             place(world, p, map.spawnFor(side), index, team.size());
