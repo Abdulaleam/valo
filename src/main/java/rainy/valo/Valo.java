@@ -40,13 +40,10 @@ public class Valo implements ModInitializer {
 			TeamCommands.register(dispatcher);
 			MatchManager.registerCommands(dispatcher);
 		}));
-		MatchManager.init();
 		ValoParticles.registerValoParticles();
 		ModEntities.registerEntities();
 		AgentManager.init();
-		ServerLifecycleEvents.SERVER_STARTED.register(server ->
-				server.getGameRules().get(GameRules.NATURAL_REGENERATION).set(false, server));
-
+		MatchManager.init();
 		PayloadTypeRegistry.playC2S().register(AbilityPayLoad.ID, AbilityPayLoad.CODEC);
 		PayloadTypeRegistry.playS2C().register(AgentSyncPayload.ID, AgentSyncPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(HudEventPayload.ID, HudEventPayload.CODEC);

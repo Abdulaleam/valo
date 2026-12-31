@@ -44,7 +44,7 @@ public final class AgentManager {
         });
 
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                STATES.remove(handler.getPlayer().getUuid()));
+                server.execute(() -> STATES.remove(handler.getPlayer().getUuid())));
     }
 
     public static AgentState getState(ServerPlayerEntity p) {
@@ -196,6 +196,7 @@ public final class AgentManager {
         s.agent.resetAbilities(s);
         s.activeEnd = 0;
         s.activeTotal = 0;
+        HudEvents.send(p, HudEvents.ARM, 0);
         sync(p, s, p.getServer().getTicks());
     }
 }
