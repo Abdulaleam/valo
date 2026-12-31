@@ -1,10 +1,16 @@
 package rainy.valo.match;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.datafixers.kinds.IdF;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
@@ -19,6 +25,7 @@ import net.minecraft.world.World;
 import rainy.valo.Agents.AgentManager;
 import rainy.valo.Entity.LeerEntity;
 import rainy.valo.Entity.SoulOrbEntity;
+import rainy.valo.network.SpectateCyclePayload;
 
 import java.util.*;
 
@@ -39,6 +46,8 @@ public final class MatchManager {
     private static int round;
     private static boolean practice;
     private static final Map<UUID, Saved> saved = new HashMap<>();
+    private static final Set<UUID> dead = new HashSet<>();
+    private static Map<UUID, UUID> spectating = new HashMap<>();
 
     private MatchManager() {
 
@@ -60,6 +69,10 @@ public final class MatchManager {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.getPlayer(), server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onDisconnect(handler.getPlayer()));
         ServerLifecycleEvents.SERVER_STOPPING.register(MatchManager::end);
+        ServerLivingEntityEvents.ALLOW_DEATH.register(MatchManager::allowDeath);
+        PayloadTypeRegistry.playC2S().register(SpectateCyclePayload.ID, SpectateCyclePayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SpectateCyclePayload.ID,
+                (payload, context) -> cycleSpectator(context.player()));
     }
 
     public static void registerCommands(CommandDispatcher<ServerCommandSource> d) {
@@ -144,8 +157,10 @@ public final class MatchManager {
                 restore(p);
         }
         saved.clear();
-        world = null;
         Barriers.clear(server);
+        dead.clear();
+        spectating.clear();
+        world = null;
     }
 
     public static boolean skip(MinecraftServer server) {
@@ -171,6 +186,7 @@ public final class MatchManager {
         Saved s = saved.remove(p.getUuid());
         if (s == null)
             return;
+        p.setCameraEntity(p);
         p.changeGameMode(s.mode());
         ServerWorld w = p.getServer().getWorld(s.world());
         if (w != null)
@@ -183,6 +199,8 @@ public final class MatchManager {
         enter(p);
         if (phase == MatchPhase.BUY)
             Spawns.teleportOne(server, world, Maps.current(), p);
+        if (phase == MatchPhase.LIVE || phase == MatchPhase.POST_ROUND)
+            markDead(p);
     }
 
     private static void onDisconnect(ServerPlayerEntity p) {
@@ -199,6 +217,11 @@ public final class MatchManager {
                 p.getHungerManager().setFoodLevel(17);
                 p.getHungerManager().setSaturationLevel(0);
             }
+        }
+        for (UUID id : new ArrayList<>(dead)) {
+            ServerPlayerEntity d = server.getPlayerManager().getPlayer(id);
+            if (d != null)
+                updateSpectator(server, d);
         }
 
         if (phase == MatchPhase.LIVE && practice) {
@@ -225,9 +248,7 @@ public final class MatchManager {
                 announce(server, Text.literal("Round " + round + " is live").formatted(Formatting.GREEN));
             }
             case LIVE -> {
-                phase = MatchPhase.POST_ROUND;
-                ticksLeft = POST_ROUND_TICKS;
-                announce(server, Text.literal("Round " + round + " over (time ran out)").formatted(Formatting.GRAY));
+                endRound(server, Sides.DEFENDERS, "time ran out");
             }
             case POST_ROUND -> {
                 round++;
@@ -252,8 +273,11 @@ public final class MatchManager {
 
     private static void resetRound(MinecraftServer server) {
         discardValoEntities();
+        dead.clear();
+        spectating.clear();
         for (Sides s : Sides.values()) {
             for (ServerPlayerEntity p : TeamManager.members(server, s)) {
+                p.setCameraEntity(p);
                 p.changeGameMode(GameMode.ADVENTURE);
                 p.setHealth(p.getMaxHealth());
                 p.setAbsorptionAmount(0f);
@@ -274,6 +298,107 @@ public final class MatchManager {
         }
         for (Entity e : remove)
             e.discard();
+    }
+
+    private static boolean allowDeath(LivingEntity entity, DamageSource source, float amount) {
+        if (!(entity instanceof ServerPlayerEntity p) || !isRunning() || !saved.containsKey(p.getUuid()))
+            return true;
+        if (dead.contains(p.getUuid()))
+            return false;
+        p.setHealth(p.getMaxHealth());
+        if (phase == MatchPhase.AGENT_SELECT)
+            return false;
+
+        AgentManager.onDeath(p, source);
+        MinecraftServer server = p.getServer();
+        String by = source.getAttacker() instanceof ServerPlayerEntity k && k != p ? " (killed by " + k.getNameForScoreboard() + ")" : "";
+        announce(server, Text.literal(p.getNameForScoreboard() + " was eliminated" + by).formatted(Formatting.GRAY));
+        markDead(p);
+        return false;
+    }
+
+    private static void markDead(ServerPlayerEntity p) {
+        dead.add(p.getUuid());
+        p.clearStatusEffects();
+        p.extinguish();
+        p.changeGameMode(GameMode.SPECTATOR);
+        p.sendMessage(Text.literal("gg man you are dead <3 . press left click to switch the teammate you are spying on and fry them for whiffing or some shit. ").formatted(Formatting.RED), false);
+    }
+
+    private static List<ServerPlayerEntity> aliveTeammates(MinecraftServer server, ServerPlayerEntity p) {
+        List<ServerPlayerEntity> out = new ArrayList<>();
+        Sides side = TeamManager.sideOf(server, p);
+        if (side == null)
+            return out;
+        for (ServerPlayerEntity m : TeamManager.members(server, side)) {
+            if (m != p && !dead.contains(m.getUuid()))
+                out.add(m);
+        }
+        out.sort(Comparator.comparing(ServerPlayerEntity::getNameForScoreboard));
+        return out;
+    }
+
+    private static void updateSpectator(MinecraftServer server, ServerPlayerEntity p) {
+        List<ServerPlayerEntity> mates = aliveTeammates(server,p);
+        if (mates.isEmpty()) {
+            spectating.remove(p.getUuid());
+            if (p.getCameraEntity() != p)
+                p.setCameraEntity(p);
+            return;
+        }
+        UUID current = spectating.get(p.getUuid());
+        ServerPlayerEntity target = null;
+        for (ServerPlayerEntity m : mates) {
+            if (m.getUuid().equals(current))
+                target = m;
+        }
+        if (target == null) {
+            target = mates.get(0);
+            spectating.put(p.getUuid(), target.getUuid());
+            p.sendMessage(Text.literal("Spectating "+ target.getNameForScoreboard()), true);
+        }
+        if (p.getCameraEntity() != target)
+            p.setCameraEntity(target);
+    }
+
+    private static void cycleSpectator(ServerPlayerEntity p) {
+        if (!isRunning() || !dead.contains(p.getUuid()))
+            return;
+        List<ServerPlayerEntity> mates = aliveTeammates(p.getServer(), p);
+        if (mates.isEmpty())
+            return;
+        UUID current = spectating.get(p.getUuid());
+        int next = 0;
+        for (int i = 0; i < mates.size(); i++) {
+            if (mates.get(i).getUuid().equals(current)) next = (i + 1) % mates.size();
+        }
+        ServerPlayerEntity target = mates.get(next);
+        spectating.put(p.getUuid(), target.getUuid());
+        p.setCameraEntity(target);
+        p.sendMessage(Text.literal("Specatating " + target.getNameForScoreboard()), true);
+    }
+
+    private static int alive(MinecraftServer server, Sides side) {
+        int n = 0;
+        for (ServerPlayerEntity p : TeamManager.members(server, side)) {
+            if (!dead.contains(p.getUuid()))
+                n++;
+        }
+        return n;
+    }
+
+    private static void checkElimination(MinecraftServer server) {
+        if (alive(server, Sides.ATTACKERS) == 0) {
+            endRound(server, Sides.DEFENDERS, "all attackers eliminated");
+        } else if (alive(server, Sides.DEFENDERS) == 0) {
+            endRound(server, Sides.ATTACKERS, "all defenders eliminated");
+        }
+    }
+
+    private static void endRound(MinecraftServer server, Sides winner, String reason) {
+        phase = MatchPhase.POST_ROUND;
+        ticksLeft = POST_ROUND_TICKS;
+        announce(server, Text.literal(winner.label + " win round " + round + " (" + reason + ")").formatted(winner.color));
     }
 
     private static void showTimer(MinecraftServer server) {

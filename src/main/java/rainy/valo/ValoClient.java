@@ -4,10 +4,7 @@ import rainy.valo.Client.*;
 import rainy.valo.Entity.LeerEntity;
 import rainy.valo.Entity.ModEntities;
 import rainy.valo.Entity.SoulOrbEntity;
-import rainy.valo.network.AbilityPayLoad;
-import rainy.valo.network.AgentSyncPayload;
-import rainy.valo.network.HudEventPayload;
-import rainy.valo.network.HudEvents;
+import rainy.valo.network.*;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
@@ -69,6 +66,17 @@ public class ValoClient implements ClientModInitializer {
             }
             while (selectKey.wasPressed()) {
                 client.setScreen(new AgentSelectScreen());
+            }
+        });
+
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            if (client.player != null && client.player.isSpectator() && client.currentScreen == null) {
+                boolean clicked = false;
+                while (client.options.attackKey.wasPressed())
+                    clicked = true;
+                if (clicked)
+                    ClientPlayNetworking.send(new SpectateCyclePayload());
+                return;
             }
         });
 

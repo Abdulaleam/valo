@@ -77,7 +77,10 @@ public final class AgentManager {
     }
 
     public static void use(ServerPlayerEntity p, int slot) {
-        if (slot < 0 || slot > 4) return;
+        if (slot < 0 || slot > 4)
+            return;
+        if (p.isSpectator())
+            return;
         AgentState s = STATES.get(p.getUuid());
         if (s == null) {
             p.sendMessage(Text.literal("Pick an agent first: /valorant agent <name>"), true);
@@ -116,7 +119,7 @@ public final class AgentManager {
         sync(p, s, now);
     }
 
-    private static void onDeath(LivingEntity victim, DamageSource source) {
+    public static void onDeath(LivingEntity victim, DamageSource source) {
         if (victim instanceof ServerPlayerEntity vp) {
             AgentState vs = STATES.get(vp.getUuid());
             if (vs != null) vs.activeEnd = 0;
