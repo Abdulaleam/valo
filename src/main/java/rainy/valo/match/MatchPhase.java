@@ -5,5 +5,6 @@ public enum MatchPhase {
     AGENT_SELECT,
     BUY,
     LIVE,
-    POST_ROUND
+    POST_ROUND,
+    MATCH_OVER
 }

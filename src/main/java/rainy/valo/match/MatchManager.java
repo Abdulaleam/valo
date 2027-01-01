@@ -38,6 +38,7 @@ public final class MatchManager {
     public static final int LIVE_TICKS = 100 * 20;
     public static final int POST_ROUND_TICKS = 7 * 20;
     public static final int HALF_ROUNDS = 12;
+    public static final int ROUNDS_TO_WIN = 13;
 
     private record Saved(GameMode mode, RegistryKey<World> world, double x, double y, double z, float yaw, float pitch) {
     }
@@ -82,6 +83,10 @@ public final class MatchManager {
     }
     private static int groupOf(Sides side) {
         return (side == Sides.ATTACKERS) != switched ? 0 : 1;
+    }
+
+    public static boolean isSuddenDeath() {
+        return score[0] == ROUNDS_TO_WIN - 1 && score[1] == ROUNDS_TO_WIN - 1;
     }
 
     private static String scoreLine() {
@@ -149,6 +154,8 @@ public final class MatchManager {
 
     private static int start(ServerCommandSource src) {
         MinecraftServer server = src.getServer();
+        if (phase == MatchPhase.MATCH_OVER)
+            end(server);
         if (isRunning()) {
             src.sendError(Text.literal("A match is running already. do ( /valorant end ) to stop it"));
             return 0;
@@ -206,13 +213,7 @@ public final class MatchManager {
     public static boolean skip(MinecraftServer server) {
         if (!isRunning())
             return false;
-        if (phase == MatchPhase.LIVE && practice) {
-            phase = MatchPhase.POST_ROUND;
-            ticksLeft = POST_ROUND_TICKS;
-            announce(server, Text.literal("Round " + round + " over (skipped)").formatted(Formatting.GRAY));
-        } else {
-            advance(server);
-        }
+        advance(server);
         return true;
     }
 
@@ -241,6 +242,8 @@ public final class MatchManager {
             Spawns.teleportOne(server, world, Maps.current(), p);
         if (phase == MatchPhase.LIVE || phase == MatchPhase.POST_ROUND)
             markDead(p);
+        if (phase == MatchPhase.MATCH_OVER)
+            p.changeGameMode(GameMode.SPECTATOR);
     }
 
     private static void onDisconnect(ServerPlayerEntity p) {
@@ -263,19 +266,17 @@ public final class MatchManager {
             if (d != null)
                 updateSpectator(server, d);
         }
-
-        if (phase == MatchPhase.LIVE && !practice)
-            checkElimination(server);
-
-        if (phase == MatchPhase.LIVE && practice) {
-            if (ticksLeft > 0)
-                ticksLeft--;
-        } else if (--ticksLeft <= 0) {
+        if (isClockRunning() && --ticksLeft <= 0)
             advance(server);
-        }
 
         if (server.getTicks() % 20 == 0)
             showTimer(server);
+    }
+
+    private static boolean isClockRunning() {
+        if (phase == MatchPhase.MATCH_OVER)
+            return false;
+        return phase != MatchPhase.LIVE || !practice;
     }
 
     private static void advance(MinecraftServer server) {
@@ -466,6 +467,24 @@ public final class MatchManager {
         }
         score[groupOf(winner)]++;
         announce(server, Text.literal(winner.label + " win round " + round + " (" + reason + ")").formatted(winner.color));
+        if (scoreOf(winner) >= ROUNDS_TO_WIN)
+            matchOver(server, winner);
+        else if (isSuddenDeath())
+            announce(server, Text.literal("The next Round decides the match try hrder!").formatted(Formatting.GOLD));
+    }
+
+    private static void matchOver(MinecraftServer server, Sides winner) {
+        phase = MatchPhase.MATCH_OVER;
+        dead.clear();
+        spectating.clear();
+        for (Sides s : Sides.values()) {
+            for (ServerPlayerEntity p : TeamManager.members(server, s)) {
+                p.setCameraEntity(p);
+                p.changeGameMode(GameMode.SPECTATOR);
+            }
+        }
+        announce(server, Text.literal(winner.label + " win the match! " + scoreLine()).formatted(Formatting.GOLD));
+        announce(server, Text.literal(" make the owner do /valorant start to play another match, /valorant end to end it and sends people back to their orginal positions").formatted(Formatting.GRAY));
     }
 
     private static void showTimer(MinecraftServer server) {
@@ -476,6 +495,7 @@ public final class MatchManager {
             case BUY -> "BUY PHASE";
             case LIVE -> practice ? "LIVE (no opponents)" : "LIVE";
             case POST_ROUND -> "ROUND OVER";
+            case MATCH_OVER -> "MATCH OVER";
             default -> "";
         };
         String roundPart = phase == MatchPhase.AGENT_SELECT ? "" : " | Round " + round + " | " + scoreLine();
