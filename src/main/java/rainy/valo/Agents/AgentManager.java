@@ -192,6 +192,14 @@ public final class AgentManager {
                 s.activeRemaining(now), s.activeTotal, a.status(p, s, now), cdRemaining, cdTotal, charges));
     }
 
+    public static void resetUltPoints(ServerPlayerEntity p) {
+        AgentState s = STATES.get(p.getUuid());
+        if (s == null)
+            return;
+        s.ultPoints = 0;
+        sync(p, s, p.getServer().getTicks());
+    }
+
     public static void roundReset(ServerPlayerEntity p) {
         AgentState s = STATES.get(p.getUuid());
         if (s == null)

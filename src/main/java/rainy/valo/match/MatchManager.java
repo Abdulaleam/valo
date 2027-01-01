@@ -1,6 +1,7 @@
 package rainy.valo.match;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.datafixers.kinds.IdF;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -47,6 +48,7 @@ public final class MatchManager {
     private static int round;
     private static boolean practice;
     private static final int[] score = new int[2];
+    private static boolean switched;
     private static Sides lastWinner;
     private static final Map<UUID, Saved> saved = new HashMap<>();
     private static final Set<UUID> dead = new HashSet<>();
@@ -79,7 +81,7 @@ public final class MatchManager {
         return score[groupOf(side)];
     }
     private static int groupOf(Sides side) {
-        return side == Sides.ATTACKERS ? 0 : 1;
+        return (side == Sides.ATTACKERS) != switched ? 0 : 1;
     }
 
     private static String scoreLine() {
@@ -127,6 +129,14 @@ public final class MatchManager {
                                 }))
                 .then(CommandManager.literal("debug")
                         .requires(src -> src.hasPermissionLevel(2))
+                        .then(CommandManager.literal("score")
+                                .then(CommandManager.argument("attackers", IntegerArgumentType.integer(0, 12))
+                                        .then(CommandManager.argument("defenders", IntegerArgumentType.integer(0, 12)).executes(ctx -> {
+                                            score[groupOf(Sides.ATTACKERS)] = IntegerArgumentType.getInteger(ctx, "attackers");
+                                            score[groupOf(Sides.DEFENDERS)] = IntegerArgumentType.getInteger(ctx, "defenders");
+                                            ctx.getSource().sendFeedback(() -> Text.literal(scoreLine()), true);
+                                            return 1;
+                                        }))))
                         .then(CommandManager.literal("skip").executes(ctx -> {
                             if (!skip (ctx.getSource().getServer())) {
                                 ctx.getSource().sendError(Text.literal("No Match is Running"));
@@ -294,6 +304,8 @@ public final class MatchManager {
 
     }
     private static void beginRound(MinecraftServer server) {
+        if (!switched && score[0] + score[1] >= HALF_ROUNDS)
+            switchSides(server);
         phase = MatchPhase.BUY;
         ticksLeft = (round == 1 || round == HALF_ROUNDS + 1) ? BUY_FIRST_TICKS : BUY_TICKS;
         practice = !bothSidesPresent(server);
@@ -302,6 +314,15 @@ public final class MatchManager {
         Barriers.place(server, world, Maps.current());
         announce(server, Text.literal("Round " + round + ": buy phase" + (practice ? " (no opponents)" : ""))
                 .formatted(Formatting.YELLOW));
+    }
+
+    private static void switchSides(MinecraftServer server) {
+        switched = true;
+        TeamManager.switchSides(server);
+        for (Sides s : Sides.values()) {
+            for (ServerPlayerEntity p : TeamManager.members(server, s))
+                AgentManager.resetUltPoints(p);
+        }
     }
 
     private static void resetRound(MinecraftServer server) {

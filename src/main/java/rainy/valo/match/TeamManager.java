@@ -62,5 +62,15 @@ public final class TeamManager {
         }
         return out;
     }
-
+    public static void switchSides(MinecraftServer server) {
+        Scoreboard sb = server.getScoreboard();
+        Team attackers = team(server, Sides.ATTACKERS);
+        Team defenders = team(server, Sides.DEFENDERS);
+        List<String> wereAttackers = List.copyOf(attackers.getPlayerList());
+        List<String> wereDefenders = List.copyOf(defenders.getPlayerList());
+        for (String name : wereAttackers)
+            sb.addScoreHolderToTeam(name, defenders);
+        for (String name : wereDefenders)
+            sb.addScoreHolderToTeam(name, defenders);
+    }
 }
