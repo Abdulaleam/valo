@@ -12,6 +12,6 @@ public record SpectateCyclePayload() implements CustomPayload {
     public static final PacketCodec<RegistryByteBuf, SpectateCyclePayload> CODEC = PacketCodec.unit(new SpectateCyclePayload());
     @Override
     public Id<? extends CustomPayload> getId() {
-        return null;
+        return ID;
     }
 }
