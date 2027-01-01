@@ -22,6 +22,7 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.GameMode;
 import net.minecraft.world.World;
 import rainy.valo.Agents.AgentManager;
@@ -179,6 +180,10 @@ public final class MatchManager {
         if (world.getBlockState(new BlockPos(probe.x(), probe.y() - 1, probe.z())).isAir()) {
             src.sendFeedback(() -> Text.literal("nothing is here. is this " + Maps.current().name() + " world").formatted(Formatting.YELLOW), false);
         }
+        if (!server.isPvpEnabled())
+            src.sendFeedback(() -> Text.literal("PVP is off in the server properties, you cant dmg anyway brh, go fix it my mod is perfectly fine its your fault ganng").formatted(Formatting.YELLOW), false);
+        if (world.getDifficulty() == Difficulty.PEACEFUL)
+        src.sendFeedback(() -> Text.literal("do you never learn peaceful will heal everyone and no one will die that breaks the idea of the mod you can do like i did and disable mob spawning").formatted(Formatting.YELLOW), false);
 
         round = 0;
         practice = false;
@@ -266,6 +271,13 @@ public final class MatchManager {
             if (d != null)
                 updateSpectator(server, d);
         }
+        if (phase == MatchPhase.BUY)
+            practice = !bothSidesPresent(server);
+        if (phase == MatchPhase.LIVE && practice && bothSidesPresent(server))
+            endRound(server, null, "your friend is back the round is gonna start");
+        if (phase == MatchPhase.LIVE && !practice)
+            checkElimination(server);
+
         if (isClockRunning() && --ticksLeft <= 0)
             advance(server);
 
@@ -282,7 +294,6 @@ public final class MatchManager {
     private static void advance(MinecraftServer server) {
         switch (phase) {
             case AGENT_SELECT -> {
-                round = 1;
                 beginRound(server);
             }
             case BUY -> {
@@ -295,7 +306,6 @@ public final class MatchManager {
                 endRound(server, Sides.DEFENDERS, "time ran out");
             }
             case POST_ROUND -> {
-                round++;
                 beginRound(server);
             }
             default -> {
@@ -307,6 +317,7 @@ public final class MatchManager {
     private static void beginRound(MinecraftServer server) {
         if (!switched && score[0] + score[1] >= HALF_ROUNDS)
             switchSides(server);
+        round = score[0] + score[1] + 1;
         phase = MatchPhase.BUY;
         ticksLeft = (round == 1 || round == HALF_ROUNDS + 1) ? BUY_FIRST_TICKS : BUY_TICKS;
         practice = !bothSidesPresent(server);
