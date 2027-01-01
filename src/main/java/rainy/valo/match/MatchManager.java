@@ -204,7 +204,6 @@ public final class MatchManager {
         }
 
         world = src.getWorld();
-        saved.clear();
         for (ServerPlayerEntity p : roster)
             enter(p);
 
