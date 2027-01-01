@@ -22,6 +22,7 @@ import rainy.valo.Agents.AgentManager;
 import rainy.valo.Agents.AgentRegistry;
 import rainy.valo.Entity.ModEntities;
 import rainy.valo.Entity.SoulOrbEntity;
+import rainy.valo.match.HudSync;
 import rainy.valo.match.MatchManager;
 import rainy.valo.match.TeamCommands;
 import rainy.valo.network.AbilityPayLoad;
@@ -44,6 +45,7 @@ public class Valo implements ModInitializer {
 		ModEntities.registerEntities();
 		AgentManager.init();
 		MatchManager.init();
+		HudSync.register();
 		PayloadTypeRegistry.playC2S().register(AbilityPayLoad.ID, AbilityPayLoad.CODEC);
 		PayloadTypeRegistry.playS2C().register(AgentSyncPayload.ID, AgentSyncPayload.CODEC);
 		PayloadTypeRegistry.playS2C().register(HudEventPayload.ID, HudEventPayload.CODEC);

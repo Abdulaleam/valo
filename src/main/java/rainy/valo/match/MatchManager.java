@@ -224,6 +224,7 @@ public final class MatchManager {
         lastWinner = null;
         phase = MatchPhase.AGENT_SELECT;
         ticksLeft = AGENT_SELECT_TICKS;
+        HudSync.onMatchStart();
         announce(server, Text.literal("Match starting: agent select (80s). Pick with /valorant agent <name>")
                 .formatted(Formatting.AQUA));
         src.sendFeedback(() -> Text.literal("Match started with " + roster.size() + " player(s)."), true);
@@ -234,6 +235,7 @@ public final class MatchManager {
         if (!isRunning())
             return;
         dropLeavers(server);
+        HudSync.onMatchEnd();
         discardValoEntities();
         phase = MatchPhase.IDLE;
         for (ServerPlayerEntity p : players.values())
@@ -286,6 +288,7 @@ public final class MatchManager {
             markDead(p);
         if (phase == MatchPhase.MATCH_OVER)
             p.changeGameMode(GameMode.SPECTATOR);
+        HudSync.onPlayerJoin(p);
     }
 
     private static void dropLeavers(MinecraftServer server) {
@@ -323,7 +326,7 @@ public final class MatchManager {
             endRound(server, null, "your friend is back the round is gonna start");
         if (phase == MatchPhase.LIVE && !practice)
             checkElimination(server);
-
+        HudSync.tick();
         if (isClockRunning() && --ticksLeft <= 0)
             advance(server);
 
@@ -331,7 +334,7 @@ public final class MatchManager {
             showTimer(server);
     }
 
-    private static boolean isClockRunning() {
+    public static boolean isClockRunning() {
         if (phase == MatchPhase.MATCH_OVER)
             return false;
         return phase != MatchPhase.LIVE || !practice;

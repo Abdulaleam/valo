@@ -94,6 +94,7 @@ public class ValoClient implements ClientModInitializer {
                 (payload, context) -> ClientHudState.update(payload));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientHudState.clear());
         HudRenderCallback.EVENT.register(ValorantHud::render);
+        MatchClient.init();
 
         ClientPlayNetworking.registerGlobalReceiver(HudEventPayload.ID, (payload, context) -> {
             switch (payload.type()) {
