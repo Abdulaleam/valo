@@ -55,6 +55,7 @@ public final class MatchManager {
     private static final Map<UUID, Saved> saved = new HashMap<>();
     private static final Set<UUID> dead = new HashSet<>();
     private static Map<UUID, UUID> spectating = new HashMap<>();
+    private static final Map<UUID, ServerPlayerEntity> players = new LinkedHashMap<>();
 
     private MatchManager() {
 
@@ -72,7 +73,38 @@ public final class MatchManager {
     }
 
     public static boolean contains(ServerPlayerEntity p) {
-        return isRunning() && saved.containsKey(p.getUuid());
+        return isRunning() && players.get(p.getUuid()) == p;
+    }
+
+    public static Collection<ServerPlayerEntity> players() {
+        return players.values();
+    }
+
+    public static boolean isAlive(ServerPlayerEntity p) {
+        return contains(p) && p.isAlive() && !p.isSpectator() && !dead.contains(p.getUuid());
+    }
+
+    public static Sides sideOf(ServerPlayerEntity p) {
+        return TeamManager.sideOf(server(), p);
+    }
+
+    public static MinecraftServer server() {
+        return world.getServer();
+    }
+
+    public static boolean isPhase(MatchPhase wanted) {
+        return phase == wanted;
+    }
+    public static boolean isPractice() {
+        return  practice;
+    }
+
+    public static int ticksLeft() {
+        return ticksLeft;
+    }
+
+    public static Sides lastWinner() {
+        return lastWinner;
     }
 
     public static boolean abilitiesAllowed(ServerPlayerEntity p) {
@@ -97,7 +129,6 @@ public final class MatchManager {
     public static void init() {
         ServerTickEvents.END_SERVER_TICK.register(MatchManager::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.getPlayer(), server));
-        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onDisconnect(handler.getPlayer()));
         ServerLifecycleEvents.SERVER_STARTED.register(Barriers::restoreLeftovers);
         ServerLifecycleEvents.SERVER_STOPPING.register(MatchManager::end);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register(MatchManager::allowDamage);
@@ -161,20 +192,21 @@ public final class MatchManager {
             src.sendError(Text.literal("A match is running already. do ( /valorant end ) to stop it"));
             return 0;
         }
-        List<ServerPlayerEntity> players = new ArrayList<>();
+        List<ServerPlayerEntity> roster = new ArrayList<>();
         for (Sides s : Sides.values()) {
             TeamManager.team(server, s);
-            players.addAll(TeamManager.members(server, s));
+            roster.addAll(TeamManager.members(server, s));
         }
 
-        if (players.isEmpty()) {
+        if (roster.isEmpty()) {
             src.sendError(Text.literal("Nobody is on a team. use /valorant team join first"));
             return 0;
         }
 
         world = src.getWorld();
         saved.clear();
-        for (ServerPlayerEntity p : players) enter(p);
+        for (ServerPlayerEntity p : roster)
+            enter(p);
 
         MapConfig.Spawn probe = Maps.current().attackers();
         if (world.getBlockState(new BlockPos(probe.x(), probe.y() - 1, probe.z())).isAir()) {
@@ -195,21 +227,19 @@ public final class MatchManager {
         ticksLeft = AGENT_SELECT_TICKS;
         announce(server, Text.literal("Match starting: agent select (80s). Pick with /valorant agent <name>")
                 .formatted(Formatting.AQUA));
-        src.sendFeedback(() -> Text.literal("Match started with " + players.size() + " player(s)."), true);
+        src.sendFeedback(() -> Text.literal("Match started with " + roster.size() + " player(s)."), true);
         return 1;
     }
 
     public static void end(MinecraftServer server) {
         if (!isRunning())
             return;
+        dropLeavers(server);
         discardValoEntities();
         phase = MatchPhase.IDLE;
-        for (UUID id : new ArrayList<>(saved.keySet())) {
-            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
-            if (p != null)
-                restore(p);
-        }
-        saved.clear();
+        for (ServerPlayerEntity p : players.values())
+            restore(p);
+        players().clear();
         Barriers.clear(server);
         dead.clear();
         spectating.clear();
@@ -224,9 +254,10 @@ public final class MatchManager {
     }
 
     private static void enter(ServerPlayerEntity p) {
-        saved.put(p.getUuid(), new Saved(p.interactionManager.getGameMode(), p.getServerWorld().getRegistryKey(),
+        saved.putIfAbsent(p.getUuid(), new Saved(p.interactionManager.getGameMode(), p.getServerWorld().getRegistryKey(),
                 p.getX(), p.getY(), p.getZ(), p.getYaw(), p.getPitch()));
         p.changeGameMode(GameMode.ADVENTURE);
+        players.put(p.getUuid(), p);
     }
 
     private static void restore(ServerPlayerEntity p) {
@@ -241,15 +272,32 @@ public final class MatchManager {
     }
 
     private static void onJoin(ServerPlayerEntity p, MinecraftServer server) {
-        if (!isRunning() || TeamManager.sideOf(server, p) == null)
+        if (!isRunning() || TeamManager.sideOf(server, p) == null) {
+            restore(p);
             return;
+        }
+        if (players.containsKey(p.getUuid()))
+            leave(players.get(p.getUuid()));
         enter(p);
-        if (phase == MatchPhase.BUY)
+        if (phase == MatchPhase.BUY) {
+            dead.remove(p.getUuid());
             Spawns.teleportOne(server, world, Maps.current(), p);
+        }
         if (phase == MatchPhase.LIVE || phase == MatchPhase.POST_ROUND)
             markDead(p);
         if (phase == MatchPhase.MATCH_OVER)
             p.changeGameMode(GameMode.SPECTATOR);
+    }
+
+    private static void dropLeavers(MinecraftServer server) {
+        for (ServerPlayerEntity p : new ArrayList<>(players.values())) {
+            if (server.getPlayerManager().getPlayer(p.getUuid()) != p)
+                leave(p);
+        }
+    }
+    private static void leave(ServerPlayerEntity p) {
+        players.remove(p.getUuid());
+        spectating.remove(p.getUuid());
     }
 
     private static void onDisconnect(ServerPlayerEntity p) {
@@ -260,12 +308,10 @@ public final class MatchManager {
         if (!isRunning())
             return;
 
-        for (UUID id : saved.keySet()) {
-            ServerPlayerEntity p = server.getPlayerManager().getPlayer(id);
-            if (p != null) {
-                p.getHungerManager().setFoodLevel(17);
-                p.getHungerManager().setSaturationLevel(0);
-            }
+        dropLeavers(server);
+        for (ServerPlayerEntity p : players.values()) {
+            p.getHungerManager().setFoodLevel(17);
+            p.getHungerManager().setSaturationLevel(0);
         }
         for (UUID id : new ArrayList<>(dead)) {
             ServerPlayerEntity d = server.getPlayerManager().getPlayer(id);
@@ -375,7 +421,7 @@ public final class MatchManager {
     }
 
     private static boolean allowDeath(LivingEntity entity, DamageSource source, float amount) {
-        if (!(entity instanceof ServerPlayerEntity p) || !isRunning() || !saved.containsKey(p.getUuid()))
+        if (!(entity instanceof ServerPlayerEntity p) || !contains(p))
             return true;
         if (dead.contains(p.getUuid()))
             return false;
@@ -453,7 +499,7 @@ public final class MatchManager {
         p.sendMessage(Text.literal("Spectating " + target.getNameForScoreboard()), true);
     }
 
-    private static int alive(MinecraftServer server, Sides side) {
+    public static int alive(MinecraftServer server, Sides side) {
         int n = 0;
         for (ServerPlayerEntity p : TeamManager.members(server, side)) {
             if (!dead.contains(p.getUuid()))
