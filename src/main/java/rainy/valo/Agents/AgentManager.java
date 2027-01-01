@@ -1,5 +1,6 @@
 package rainy.valo.Agents;
 
+import rainy.valo.match.MatchManager;
 import rainy.valo.network.AgentSyncPayload;
 import rainy.valo.network.HudEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
@@ -80,6 +81,8 @@ public final class AgentManager {
         if (slot < 0 || slot > 4)
             return;
         if (p.isSpectator())
+            return;
+        if (!MatchManager.abilitiesAllowed(p))
             return;
         AgentState s = STATES.get(p.getUuid());
         if (s == null) {

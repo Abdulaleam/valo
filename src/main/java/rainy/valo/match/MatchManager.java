@@ -12,6 +12,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.damage.DamageSource;
 import net.minecraft.registry.RegistryKey;
+import net.minecraft.registry.tag.DamageTypeTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.command.ServerCommandSource;
@@ -64,12 +65,21 @@ public final class MatchManager {
         return round;
     }
 
+    public static boolean contains(ServerPlayerEntity p) {
+        return isRunning() && saved.containsKey(p.getUuid());
+    }
+
+    public static boolean abilitiesAllowed(ServerPlayerEntity p) {
+        return !contains(p) || phase == MatchPhase.LIVE || phase == MatchPhase.POST_ROUND;
+    }
+
     public static void init() {
         ServerTickEvents.END_SERVER_TICK.register(MatchManager::tick);
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> onJoin(handler.getPlayer(), server));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> onDisconnect(handler.getPlayer()));
         ServerLifecycleEvents.SERVER_STARTED.register(Barriers::restoreLeftovers);
         ServerLifecycleEvents.SERVER_STOPPING.register(MatchManager::end);
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register(MatchManager::allowDamage);
         ServerLivingEntityEvents.ALLOW_DEATH.register(MatchManager::allowDeath);
         PayloadTypeRegistry.playC2S().register(SpectateCyclePayload.ID, SpectateCyclePayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(SpectateCyclePayload.ID,
@@ -304,15 +314,22 @@ public final class MatchManager {
             e.discard();
     }
 
+    private static boolean allowDamage(LivingEntity entity, DamageSource source, float amount) {
+        if (!(entity instanceof ServerPlayerEntity p) || !contains(p))
+            return true;
+        return phase == MatchPhase.LIVE || source.isIn(DamageTypeTags.BYPASSES_INVULNERABILITY);
+    }
+
     private static boolean allowDeath(LivingEntity entity, DamageSource source, float amount) {
         if (!(entity instanceof ServerPlayerEntity p) || !isRunning() || !saved.containsKey(p.getUuid()))
             return true;
         if (dead.contains(p.getUuid()))
             return false;
         p.setHealth(p.getMaxHealth());
-        if (phase == MatchPhase.AGENT_SELECT)
+        if (phase == MatchPhase.AGENT_SELECT || phase == MatchPhase.BUY) {
+            Spawns.teleportOne(p.getServer(), world, Maps.current(), p);
             return false;
-
+        }
         AgentManager.onDeath(p, source);
         MinecraftServer server = p.getServer();
         String by = source.getAttacker() instanceof ServerPlayerEntity k && k != p ? " (killed by " + k.getNameForScoreboard() + ")" : "";
