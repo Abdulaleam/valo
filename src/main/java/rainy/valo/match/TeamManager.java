@@ -1,5 +1,6 @@
 package rainy.valo.match;
 
+import net.minecraft.scoreboard.AbstractTeam;
 import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
 import net.minecraft.server.MinecraftServer;
@@ -22,6 +23,9 @@ public final class TeamManager {
             t.setDisplayName(Text.literal(sides.label));
             t.setColor(sides.color);
             t.setFriendlyFireAllowed(false);
+        }
+        if (t.getNameTagVisibilityRule() != AbstractTeam.VisibilityRule.HIDE_FOR_OTHER_TEAMS) {
+            t.setNameTagVisibilityRule(AbstractTeam.VisibilityRule.HIDE_FOR_OTHER_TEAMS);
         }
         return t;
     }

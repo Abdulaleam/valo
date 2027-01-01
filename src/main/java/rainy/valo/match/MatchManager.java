@@ -46,6 +46,8 @@ public final class MatchManager {
     private static int ticksLeft;
     private static int round;
     private static boolean practice;
+    private static final int[] score = new int[2];
+    private static Sides lastWinner;
     private static final Map<UUID, Saved> saved = new HashMap<>();
     private static final Set<UUID> dead = new HashSet<>();
     private static Map<UUID, UUID> spectating = new HashMap<>();
@@ -71,6 +73,17 @@ public final class MatchManager {
 
     public static boolean abilitiesAllowed(ServerPlayerEntity p) {
         return !contains(p) || phase == MatchPhase.LIVE || phase == MatchPhase.POST_ROUND;
+    }
+
+    public static int scoreOf(Sides side) {
+        return score[groupOf(side)];
+    }
+    private static int groupOf(Sides side) {
+        return side == Sides.ATTACKERS ? 0 : 1;
+    }
+
+    private static String scoreLine() {
+        return "Attackers" + scoreOf(Sides.ATTACKERS) + " : " + scoreOf(Sides.DEFENDERS) + " Defenders";
     }
 
     public static void init() {
@@ -131,8 +144,11 @@ public final class MatchManager {
             return 0;
         }
         List<ServerPlayerEntity> players = new ArrayList<>();
-        for (Sides s : Sides.values())
+        for (Sides s : Sides.values()) {
+            TeamManager.team(server, s);
             players.addAll(TeamManager.members(server, s));
+        }
+
         if (players.isEmpty()) {
             src.sendError(Text.literal("Nobody is on a team. use /valorant team join first"));
             return 0;
@@ -149,6 +165,9 @@ public final class MatchManager {
 
         round = 0;
         practice = false;
+        score[0] = 0;
+        score[1] = 0;
+        lastWinner = null;
         phase = MatchPhase.AGENT_SELECT;
         ticksLeft = AGENT_SELECT_TICKS;
         announce(server, Text.literal("Match starting: agent select (80s). Pick with /valorant agent <name>")
@@ -416,9 +435,15 @@ public final class MatchManager {
         }
     }
 
-    private static void endRound(MinecraftServer server, Sides winner, String reason) {
+    public static void endRound(MinecraftServer server, Sides winner, String reason) {
+        lastWinner = practice ? null : winner;
         phase = MatchPhase.POST_ROUND;
         ticksLeft = POST_ROUND_TICKS;
+        if (lastWinner == null) {
+            announce(server, Text.literal("Round over (" + reason + ")").formatted(Formatting.GRAY));
+            return;
+        }
+        score[groupOf(winner)]++;
         announce(server, Text.literal(winner.label + " win round " + round + " (" + reason + ")").formatted(winner.color));
     }
 
@@ -432,7 +457,7 @@ public final class MatchManager {
             case POST_ROUND -> "ROUND OVER";
             default -> "";
         };
-        String roundPart = phase == MatchPhase.AGENT_SELECT ? "" : " | Round " + round;
+        String roundPart = phase == MatchPhase.AGENT_SELECT ? "" : " | Round " + round + " | " + scoreLine();
         Text text = Text.literal(label + roundPart + " | " + clock).formatted(Formatting.WHITE);
         for (Sides s : Sides.values()) {
             for (ServerPlayerEntity p : TeamManager.members(server, s))
