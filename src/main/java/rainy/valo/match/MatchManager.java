@@ -91,7 +91,7 @@ public final class MatchManager {
     }
 
     private static String scoreLine() {
-        return "Attackers" + scoreOf(Sides.ATTACKERS) + " : " + scoreOf(Sides.DEFENDERS) + " Defenders";
+        return "Attackers " + scoreOf(Sides.ATTACKERS) + " : " + scoreOf(Sides.DEFENDERS) + " Defenders";
     }
 
     public static void init() {
@@ -187,6 +187,7 @@ public final class MatchManager {
 
         round = 0;
         practice = false;
+        switched = false;
         score[0] = 0;
         score[1] = 0;
         lastWinner = null;
@@ -335,6 +336,7 @@ public final class MatchManager {
             for (ServerPlayerEntity p : TeamManager.members(server, s))
                 AgentManager.resetUltPoints(p);
         }
+        announce(server, Text.literal("Switching Sides, there is no odin here you wont win defenders gg").formatted(Formatting.GOLD));
     }
 
     private static void resetRound(MinecraftServer server) {

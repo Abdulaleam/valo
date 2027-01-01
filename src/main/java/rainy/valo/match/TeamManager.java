@@ -71,6 +71,6 @@ public final class TeamManager {
         for (String name : wereAttackers)
             sb.addScoreHolderToTeam(name, defenders);
         for (String name : wereDefenders)
-            sb.addScoreHolderToTeam(name, defenders);
+            sb.addScoreHolderToTeam(name, attackers);
     }
 }
