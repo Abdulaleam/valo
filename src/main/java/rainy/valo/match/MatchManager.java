@@ -41,7 +41,8 @@ public final class MatchManager {
     public static final int HALF_ROUNDS = 12;
     public static final int ROUNDS_TO_WIN = 13;
 
-    private record Saved(GameMode mode, RegistryKey<World> world, double x, double y, double z, float yaw, float pitch) {
+    private record Saved(GameMode mode, RegistryKey<World> world, double x, double y, double z, float yaw,
+                         float pitch) {
     }
 
     private static MatchPhase phase = MatchPhase.IDLE;
@@ -60,6 +61,7 @@ public final class MatchManager {
     private MatchManager() {
 
     }
+
     public static boolean isRunning() {
         return phase != MatchPhase.IDLE;
     }
@@ -95,8 +97,9 @@ public final class MatchManager {
     public static boolean isPhase(MatchPhase wanted) {
         return phase == wanted;
     }
+
     public static boolean isPractice() {
-        return  practice;
+        return practice;
     }
 
     public static int ticksLeft() {
@@ -114,6 +117,7 @@ public final class MatchManager {
     public static int scoreOf(Sides side) {
         return score[groupOf(side)];
     }
+
     private static int groupOf(Sides side) {
         return (side == Sides.ATTACKERS) != switched ? 0 : 1;
     }
@@ -142,7 +146,7 @@ public final class MatchManager {
         d.register(CommandManager.literal("valorant")
                 .then(CommandManager.literal("start")
                         .requires(src -> src.hasPermissionLevel(2))
-                .executes(ctx -> start(ctx.getSource()))));
+                        .executes(ctx -> start(ctx.getSource()))));
 
         d.register(CommandManager.literal("valorant")
                 .then(CommandManager.literal("end")
@@ -156,14 +160,14 @@ public final class MatchManager {
                             ctx.getSource().sendFeedback(() -> Text.literal("Match ended. Teams are kept and open."), true);
                             return 1;
                         }))
-                        .then(CommandManager.literal("reset")
-                                .requires(src -> src.hasPermissionLevel(2))
-                                .executes(ctx -> {
-                                    end(ctx.getSource().getServer());
-                                    TeamTools.clearAll(ctx.getSource().getServer());
-                                    ctx.getSource().sendFeedback(() -> Text.literal("Match stopped and both teams cleared."), true);
-                                    return 1;
-                                }))
+                .then(CommandManager.literal("reset")
+                        .requires(src -> src.hasPermissionLevel(2))
+                        .executes(ctx -> {
+                            end(ctx.getSource().getServer());
+                            TeamTools.clearAll(ctx.getSource().getServer());
+                            ctx.getSource().sendFeedback(() -> Text.literal("Match stopped and both teams cleared."), true);
+                            return 1;
+                        }))
                 .then(CommandManager.literal("debug")
                         .requires(src -> src.hasPermissionLevel(2))
                         .then(CommandManager.literal("score")
@@ -175,7 +179,7 @@ public final class MatchManager {
                                             return 1;
                                         }))))
                         .then(CommandManager.literal("skip").executes(ctx -> {
-                            if (!skip (ctx.getSource().getServer())) {
+                            if (!skip(ctx.getSource().getServer())) {
                                 ctx.getSource().sendError(Text.literal("No Match is Running"));
                                 return 0;
                             }
@@ -214,7 +218,7 @@ public final class MatchManager {
         if (!server.isPvpEnabled())
             src.sendFeedback(() -> Text.literal("PVP is off in the server properties, you cant dmg anyway brh, go fix it my mod is perfectly fine its your fault ganng").formatted(Formatting.YELLOW), false);
         if (world.getDifficulty() == Difficulty.PEACEFUL)
-        src.sendFeedback(() -> Text.literal("do you never learn peaceful will heal everyone and no one will die that breaks the idea of the mod you can do like i did and disable mob spawning").formatted(Formatting.YELLOW), false);
+            src.sendFeedback(() -> Text.literal("do you never learn peaceful will heal everyone and no one will die that breaks the idea of the mod you can do like i did and disable mob spawning").formatted(Formatting.YELLOW), false);
 
         round = 0;
         practice = false;
@@ -297,6 +301,7 @@ public final class MatchManager {
                 leave(p);
         }
     }
+
     private static void leave(ServerPlayerEntity p) {
         players.remove(p.getUuid());
         spectating.remove(p.getUuid());
@@ -306,6 +311,7 @@ public final class MatchManager {
         if (isRunning())
             restore(p);
     }
+
     private static void tick(MinecraftServer server) {
         if (!isRunning())
             return;
@@ -329,9 +335,6 @@ public final class MatchManager {
         HudSync.tick();
         if (isClockRunning() && --ticksLeft <= 0)
             advance(server);
-
-        if (server.getTicks() % 20 == 0)
-            showTimer(server);
     }
 
     public static boolean isClockRunning() {
@@ -363,6 +366,7 @@ public final class MatchManager {
         }
 
     }
+
     private static void beginRound(MinecraftServer server) {
         if (!switched && score[0] + score[1] >= HALF_ROUNDS)
             switchSides(server);
@@ -462,7 +466,7 @@ public final class MatchManager {
     }
 
     private static void updateSpectator(MinecraftServer server, ServerPlayerEntity p) {
-        List<ServerPlayerEntity> mates = aliveTeammates(server,p);
+        List<ServerPlayerEntity> mates = aliveTeammates(server, p);
         if (mates.isEmpty()) {
             spectating.remove(p.getUuid());
             if (p.getCameraEntity() != p)
@@ -478,7 +482,7 @@ public final class MatchManager {
         if (target == null) {
             target = mates.get(0);
             spectating.put(p.getUuid(), target.getUuid());
-            p.sendMessage(Text.literal("Spectating "+ target.getNameForScoreboard()), true);
+            p.sendMessage(Text.literal("Spectating " + target.getNameForScoreboard()), true);
         }
         if (p.getCameraEntity() != target)
             p.setCameraEntity(target);
@@ -546,25 +550,6 @@ public final class MatchManager {
         }
         announce(server, Text.literal(winner.label + " win the match! " + scoreLine()).formatted(Formatting.GOLD));
         announce(server, Text.literal(" make the owner do /valorant start to play another match, /valorant end to end it and sends people back to their orginal positions").formatted(Formatting.GRAY));
-    }
-
-    private static void showTimer(MinecraftServer server) {
-        int seconds = (Math.max(0, ticksLeft) + 19) / 20;
-        String clock = (seconds / 60) + ":" + String.format("%02d", seconds % 60);
-        String label = switch (phase) {
-            case AGENT_SELECT -> "AGENT SELECT";
-            case BUY -> "BUY PHASE";
-            case LIVE -> practice ? "LIVE (no opponents)" : "LIVE";
-            case POST_ROUND -> "ROUND OVER";
-            case MATCH_OVER -> "MATCH OVER";
-            default -> "";
-        };
-        String roundPart = phase == MatchPhase.AGENT_SELECT ? "" : " | Round " + round + " | " + scoreLine();
-        Text text = Text.literal(label + roundPart + " | " + clock).formatted(Formatting.WHITE);
-        for (Sides s : Sides.values()) {
-            for (ServerPlayerEntity p : TeamManager.members(server, s))
-                p.sendMessage(text, true);
-        }
     }
 
     private static void announce(MinecraftServer server, Text text) {
